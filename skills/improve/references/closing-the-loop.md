@@ -68,6 +68,18 @@ Review like a tech lead reviewing a PR against the spec — never fix anything y
 
 Running verification commands inside the executor's worktree is fine — it's isolated and disposable. The no-mutating-commands rule protects the user's working tree, not the worktree.
 
+### Running several plans: parallel builds, one shared-state lane
+
+A queue run one plan at a time, with the full gate on every follow-up, is slow; a small follow-up can take hours. When the user runs a queue, check `DECISIONS.md` for a pace policy and pass it in each brief. Without one, propose this split:
+
+- **Build in parallel.** Plans whose code doesn't overlap build side by side, each in its own worktree on its own ports, running only tests that don't touch shared state (e.g. a `not live_db` marker). Worktrees lack gitignored files (env, dependencies, caches, research data); tell the executor to link them from the main checkout.
+- **One serial lane for shared state.** Tests against a shared database, data repairs, seed runs, fixture/golden regeneration and server restarts run one at a time, in an order the orchestrator controls. Two at once collide: snapshot-isolation errors, leftover test data, half-applied repairs.
+- **Batch shared-state changes.** A follow-up's data fixes ride the next phase's apply instead of each running its own backup / rehearsal / apply cycle; every apply still gets the full safety protocol.
+- **Dress-rehearse the lane on a clone.** Before the real lane writes shared state, run the batch's whole lane (every dry run, rehearsal and apply, in order, plus a sweep of the older repairs' planners) on a disposable clone of the live data, continuing past STOPs. Most lane STOPs are cross-plan interactions (one plan's change moves another planner's answer) that only show on post-apply state; collecting them in one pass lets the user answer them together, and the real lane runs once. Check the repo for a runner (lane scripts, a planner-sweep command) before improvising one; if none exists and lanes keep stopping one STOP at a time, propose building it as a plan. Make a clone reusable only if no step has written to it.
+- **Tier the tests.** Follow-ups run targeted tests (including the relevant shared-state ones, in the lane); the full suite runs once per shared-state apply (or once per lane when the lane was rehearsed), and the full gate at close. Mark slow "re-plan and expect nothing" tests so targeted runs can skip them; the lane's dry runs already show the same thing. Red-first evidence via WIP commits or a tagged stash applied by SHA, never `stash@{n}`: worktrees share one stash list.
+- **Scope re-reviews** to the new commit with a time budget; anything that changed shared state still gets one; doc-only follow-ups need none.
+- **Ask early.** Put a later phase's decisions (schema approval, open questions) to the user while earlier work runs, so no phase starts by waiting.
+
 ---
 
 ## `reconcile` — keep `plans/` alive

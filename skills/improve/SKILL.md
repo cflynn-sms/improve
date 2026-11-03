@@ -83,7 +83,7 @@ For each selected finding, write one plan file using the template in [references
 
 ```
 plans/
-  README.md        ← index only: one-line rows, ≤40 KB (contract in plan-template.md)
+  README.md        ← index only: one-line rows, ≤24 KB outside closed rows (contract in plan-template.md)
   DECISIONS.md     ← rejection memory + maintainer decisions
   history/         ← closed-cycle notes, verbatim
   check-index.sh   ← index budget check (create if missing; see plan-template.md)

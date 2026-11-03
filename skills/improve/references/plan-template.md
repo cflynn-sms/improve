@@ -130,6 +130,13 @@ callers, then remove old path.)
 - Which existing test to use as the structural pattern:
   "model after `src/users/api.test.ts`".
 - Verification: `<test command>` → all pass, including N new tests.
+- Tiers: name the targeted command for each step and review follow-up, and
+  the full gate (whole suite, lint, build, e2e) for close. If the repo's
+  `DECISIONS.md` records a verification or pace policy, follow it and cite
+  it here, instead of re-requiring the full gate on every round.
+- Shared state: if the plan writes shared state (a live database, a shared
+  server, fixtures other plans regenerate), say which steps touch it, so they
+  can be run in a serial lane while the rest builds in parallel.
 
 ## Done criteria
 
@@ -181,7 +188,7 @@ The index is a **lookup table, not a log**. Agents load it whole to find what ex
 - **No raw `|` inside cells** — it splits the row. Write "or", or escape it as `\|`.
 - A plan moves from Open plans to Closed plans when its Status becomes DONE, REJECTED or DROPPED. TABLED stays under Open plans.
 
-**Budgets:** every table row ≤300 chars; the whole file ≤40 KB. Check with `plans/check-index.sh` (it also checks the rules above), else the minimal check:
+**Budgets:** every table row ≤300 chars; everything except the Closed plans rows ≤24 KB. Closed rows have no total cap, so the file's limit grows by at most 300 B per closed plan, while a growing Open candidates list still fails the check: the fix is to file a plan that absorbs a cluster of candidates, or move stale ones to `history/`, not to raise the budget. Check with `plans/check-index.sh` (it also checks the rules above), else the minimal check:
 
 ```sh
 awk '/^\| *[0-9]/ && length($0)>300 {print NR": "length($0)}' plans/README.md; wc -c plans/README.md
@@ -203,7 +210,7 @@ awk '/^\| *[0-9]/ && length($0)>300 {print NR": "length($0)}' plans/README.md; w
 ```markdown
 # Implementation Plans
 
-Index of the `/improve` plans: one line per plan (≤300 chars a row, file ≤40 KB, check with `plans/check-index.sh`). Outcomes and follow-ups live in each `NNN-*.md`.
+Index of the `/improve` plans: one line per plan (≤300 chars a row; everything but Closed plans rows ≤24 KB; check with `plans/check-index.sh`). Outcomes and follow-ups live in each `NNN-*.md`.
 Maintainer decisions and rejection memory (don't re-propose): [`DECISIONS.md`](DECISIONS.md). Past cycles' narrative: [`history/`](history/).
 Status values: `TODO` · `IN PROGRESS` · `BLOCKED — why` · `STOP — why` · `DONE date sha` · `REJECTED — why` · `DROPPED — why` · `TABLED — revisit trigger`.
 
@@ -260,36 +267,53 @@ rejection memory.
 
 ### `plans/check-index.sh`
 
-Create it when first writing the index, if missing (`chmod +x`); replace an older copy that only checks row length. Reconcile and executors run it. It checks row and title length, cell count (a raw `|`), Status keywords and closed/open placement, then prints the byte count.
+Create it when first writing the index, if missing (`chmod +x`); replace an older copy that only checks row length. Reconcile and executors run it. It checks row and title length, cell count (a raw `|`), Status keywords, closed/open placement and the byte budget, then prints the byte counts.
 
 ```sh
 #!/bin/sh
 # Index contract check for README.md next to this script. Prints each problem
-# as "line: reason", then the file's byte count (limit 40 KB). Lengths count
-# characters, not bytes.
+# as "line: reason", then the byte budget. Lengths count characters, not
+# bytes; budgets count bytes. Budget: everything except Closed plans rows
+# (queue, open plans, Open candidates, notes) <= 24 KB; Closed plans rows have
+# no total cap, since each is already <= 300 chars, so the file's limit grows
+# by at most 300 B per closed plan.
 cd "$(dirname "$0")" || exit 1
 LC_ALL=C awk '
   function chars(s) { gsub(/[\200-\277]/, "", s); return length(s) }
   function trim(s) { sub(/^ +/, "", s); sub(/ +$/, "", s); return s }
   /^## / { section = $0 }
+  { is_closed_row = 0 }
   /^\| *[0-9]/ {
     row = $0
     gsub(/\\\|/, "", row)
     if (chars($0) > 300) print NR ": row is " chars($0) " chars (max 300)"
     n = split(row, c, "|")
-    if (n != 8) { print NR ": " n - 2 " cells (want 6; raw | in a cell?)"; next }
-    title = trim(c[3]); status = trim(c[7])
-    if (chars(title) > 100) print NR ": title is " chars(title) " chars (max 100)"
-    if (status !~ /^(TODO|IN PROGRESS)$/ &&
-        status !~ /^(BLOCKED|STOP|REJECTED|DROPPED|TABLED) — ./ &&
-        status !~ /^DONE [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] `[0-9a-f]+`$/)
-      print NR ": Status not in the contract: " status
-    closed = status ~ /^(DONE|REJECTED|DROPPED)/
-    if (closed && section ~ /Open plans/) print NR ": closed plan under Open plans"
-    if (!closed && section ~ /Closed plans/) print NR ": open plan under Closed plans"
+    if (n != 8) { print NR ": " n - 2 " cells (want 6; raw | in a cell?)" }
+    else {
+      title = trim(c[3]); status = trim(c[7])
+      if (chars(title) > 100) print NR ": title is " chars(title) " chars (max 100)"
+      if (status !~ /^(TODO|IN PROGRESS)$/ &&
+          status !~ /^(BLOCKED|STOP|REJECTED|DROPPED|TABLED) — ./ &&
+          status !~ /^DONE [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] `[0-9a-f]+`$/)
+        print NR ": Status not in the contract: " status
+      closed = status ~ /^(DONE|REJECTED|DROPPED)/
+      if (closed && section ~ /Open plans/) print NR ": closed plan under Open plans"
+      if (!closed && section ~ /Closed plans/) print NR ": open plan under Closed plans"
+    }
+    if (section ~ /Closed plans/) is_closed_row = 1
+  }
+  {
+    bytes = length($0) + 1
+    if (is_closed_row) { closed_bytes += bytes; closed_rows++ }
+    else live_bytes += bytes
+  }
+  END {
+    if (live_bytes > 24576)
+      print "budget: " live_bytes " bytes outside Closed plans rows (max 24576); file a plan that absorbs a cluster of Open candidates, or move stale ones to history/"
+    printf "%d bytes: %d of 24576 outside Closed plans rows; %d closed rows, %d bytes\n",
+      live_bytes + closed_bytes, live_bytes, closed_rows, closed_bytes
   }
 ' README.md
-wc -c README.md
 ```
 
 ## Quality bar — check before finishing each plan
