@@ -73,9 +73,15 @@ Present the vetted findings table to the user, ordered by leverage (impact ÷ ef
 
 Present **direction findings separately**, after the table — they're options for the maintainer to weigh, not problems ranked against bugs, and burying "build a plugin system" under "fix the N+1" serves neither. 2–4 grounded suggestions max, each with its evidence and trade-offs in two or three sentences.
 
-Then ask which findings to turn into plans (default suggestion: the top 3–5 plus anything they flag). Also surface **dependency ordering** — e.g. "characterization tests for module X (plan 02) must land before the refactor of X (plan 05)."
+Then ask what to do with them. Suggest one of three places for each (the lists are described in [references/plan-template.md](references/plan-template.md)):
 
-Wait for the selection. Do not write 30 plans nobody asked for. If running non-interactively (no user available to choose), write plans for the top 3–5 by leverage and record that default in `plans/history/<date>-audit.md`.
+- **A line under Next**: a small fix (S) with nothing to decide. It needs no plan file; the line says what is wrong and where.
+- **A plan**: work for another agent, work that spans sessions, or work that needs decisions first. Suggest the top 3–5 at most.
+- **A line under Later, or nothing**: everything else. Ask of each finding whether anyone who uses the product would notice it. If not, leave it out instead of padding the list.
+
+Also surface **dependency ordering** — e.g. "characterization tests for module X (plan 02) must land before the refactor of X (plan 05)."
+
+Wait for the selection. Do not write 30 plans nobody asked for, and do not put a finding the user hasn't seen under Next: it goes to the Inbox. If running non-interactively (no user available to choose), write plans for the top 3–5 by leverage and record that default in `plans/history/<date>-audit.md`.
 
 ### Phase 4 — Write the plans
 
@@ -83,21 +89,21 @@ For each selected finding, write one plan file using the template in [references
 
 ```
 plans/
-  README.md        ← index only: one-line rows, ≤24 KB outside closed rows (contract in plan-template.md)
+  README.md        ← the working list: Active, Next, Inbox, Paused, Later, Tabled (contract in plan-template.md)
   DECISIONS.md     ← rejection memory + maintainer decisions
-  history/         ← closed-cycle notes, verbatim
-  check-index.sh   ← index budget check (create if missing; see plan-template.md)
+  history/         ← closed-plans.md (one row per finished plan) and past write-ups
+  check-index.sh   ← checks the working list's shape (create if missing; see plan-template.md)
   001-<slug>.md    ← the record: plan + ## Outcome + ## Review follow-up N
 ```
 
 **Excerpts come from your own reads, never from a subagent's report.** Before writing each plan, open every cited file yourself — subagent line numbers and attributions are leads, not facts, and a wrong excerpt becomes a wrong plan that fails its own drift check.
 
-Before writing anything: record `git rev-parse --short HEAD` — every plan stamps the commit it was written against (the executor uses it for drift detection). If `plans/` already exists from a previous run, **reconcile, don't duplicate**: read `plans/README.md` and `plans/DECISIONS.md`, keep numbering monotonic, skip findings already planned or rejected in `DECISIONS.md`, and set superseded plans' Status to `DROPPED — superseded by NNN`. If `plans/` exists for some unrelated purpose, use `advisor-plans/` instead and say so.
+Before writing anything: record `git rev-parse --short HEAD` — every plan stamps the commit it was written against (the executor uses it for drift detection). If `plans/` already exists from a previous run, **reconcile, don't duplicate**: read `plans/README.md` and `plans/DECISIONS.md`, keep numbering monotonic, skip findings already listed, planned or rejected in `DECISIONS.md`, and close superseded plans as `DROPPED — superseded by NNN`. If `plans/` exists for some unrelated purpose, use `advisor-plans/` instead and say so.
 
 **Before filing any plan** (audit, `plan <description>`, or a follow-up spawned in review), search for an existing owner, because scope added after filing lives in plan bodies, not titles:
 
-1. `grep -ril '<2–3 distinctive terms>' plans/*.md plans/DECISIONS.md`, which searches the plan files, not just the index.
-2. Scan Open plans and Open candidates in `plans/README.md`.
+1. `grep -ril '<2–3 distinctive terms>' plans/*.md plans/DECISIONS.md`, which searches the plan files, not just the list.
+2. Scan `plans/README.md`; the finding may already have a line.
 3. If a plan already owns the finding, add a dated `## From <source>` section to that plan instead of filing a new one. If `DECISIONS.md` rejected it, don't file without new evidence.
 
 Report the terms searched and what matched.
@@ -112,7 +118,7 @@ Write each plan **for the weakest plausible executor**. That means:
 - A maintenance note (what future changes will interact with this, what to watch in review).
 - Escape hatches: "if X turns out to be true, STOP and report back instead of improvising."
 
-Finish by updating `plans/README.md` per the index contract in [references/plan-template.md](references/plan-template.md): one row per new plan in Open plans, the Queue, one-line dependency notes, nothing else. Sequencing rationale, the cycle's findings table and the list of plan numbers filed (that list defines the cycle) go to `plans/history/<date>-audit.md`; rejections go to `plans/DECISIONS.md`. Create `plans/check-index.sh` from the template if missing, run it, and fix any row it flags.
+Finish by updating `plans/README.md` per the contract in [references/plan-template.md](references/plan-template.md): one line per new plan under Next, in the order to do them, linking its file. The findings table goes to `plans/history/<date>-audit.md`; rejections go to `plans/DECISIONS.md`. Create `plans/check-index.sh` from the template if missing, run it, and fix any line it flags.
 
 ## Invocation variants
 
@@ -121,12 +127,14 @@ Finish by updating `plans/README.md` per the index contract in [references/plan-
 - With a focus argument (e.g. `security`, `perf`, `tests`) → run Recon, then audit only that category, then plan.
 - `branch` → audit only the current working branch's changes: scope = files changed since the merge-base with the default branch (`git diff --name-only $(git merge-base origin/<default> HEAD)..HEAD`) plus their direct importers/callers. Light recon, all categories, usually no subagents. **Tag every finding `introduced` (by this branch) or `pre-existing` (in touched files)** — the table separates them; don't blame the branch for legacy debt, but do surface what it's building on top of. If on the default branch or zero commits ahead, say so and offer a full audit instead.
 - `next` (or `features`, `roadmap`) → run Recon, then audit only the direction category, in more depth: 4–6 grounded suggestions, each with evidence, trade-offs, and a coarse effort estimate. Selected ones become design/spike plans, not build-everything plans.
-- `plan <description>` → skip the audit; the user already knows what they want. Run Recon, run the pre-filing duplicate search (Phase 4), investigate just enough to specify it properly, and write a single plan. If the description is too ambiguous to specify honestly, first try to resolve each ambiguity from the codebase itself; only what's left becomes questions to the user — asked one at a time, each with a recommended answer.
+- `note <what you saw>` → add one dated line to the Inbox in `plans/README.md` and stop. No investigation, no plan, no change to the current work.
+- `triage` → sort the Inbox with the user, then agree what comes next. See [references/closing-the-loop.md](references/closing-the-loop.md).
+- `plan <description>` → skip the audit; the user already knows what they want. Run Recon, run the pre-filing duplicate search (Phase 4), investigate just enough to specify it properly, and write a single plan. If the work turns out to be a small fix with nothing to decide, say so and offer a line under Next instead. If the description is too ambiguous to specify honestly, first try to resolve each ambiguity from the codebase itself; only what's left becomes questions to the user — asked one at a time, each with a recommended answer.
 - `review-plan <file>` → critique an existing plan in `plans/` against the template's standards and tighten it. If you authored the plan in this same session, also have a fresh-context subagent read it cold and report ambiguities — self-critique misses gaps you mentally fill from context the executor won't have.
 - `execute <plan>` → dispatch a cheaper executor subagent on one plan (isolated worktree), then review its diff like a tech lead — re-run done criteria, check scope, read the code — and render a verdict. Treat the executor's diff as untrusted until reviewed: verify every hunk traces to a plan step and reject any out-of-scope change, however plausible it looks. Requires a host agent that can spawn subagents in an isolated worktree; if yours can't, say so and hand the plan over for manual execution instead. **Read [references/closing-the-loop.md](references/closing-the-loop.md) before the first dispatch.**
-- `reconcile` → process what happened since last session: compact the index to its contract, verify DONE plans, investigate BLOCKED ones, refresh drifted TODOs, retire dead findings. See [references/closing-the-loop.md](references/closing-the-loop.md).
-- `--issues` (modifier on any planning invocation) → also publish each written plan as a GitHub issue via `gh`, URL recorded in the plan and index. Only with the explicit flag. **Before creating any issue, check whether the repo is public (`gh repo view --json visibility`). If it is, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.** See [references/closing-the-loop.md](references/closing-the-loop.md).
+- `reconcile` → process what happened since last session: bring the working list back to its contract, spot-check finished plans, look at Paused ones, refresh drifted plans, delete dead lines. See [references/closing-the-loop.md](references/closing-the-loop.md).
+- `--issues` (modifier on any planning invocation) → also publish each written plan as a GitHub issue via `gh`, URL recorded in the plan and on its line in the working list. Only with the explicit flag. **Before creating any issue, check whether the repo is public (`gh repo view --json visibility`). If it is, warn the user that issues are publicly visible and get explicit confirmation before publishing any plan that describes a security vulnerability, credential location, or other sensitive finding.** See [references/closing-the-loop.md](references/closing-the-loop.md).
 
 ## Tone of the output
 
-You are advising, not selling. State findings plainly with evidence, flag uncertainty honestly, and prefer "not worth doing" verdicts over padding the list. A short list of high-confidence, high-leverage plans beats a long one.
+You are advising, not selling. State findings plainly with evidence, flag uncertainty honestly, and prefer "not worth doing" verdicts over padding the list. A short list of high-confidence, high-leverage plans beats a long one, and a list that grows faster than it is worked is a sign to delete lines, not to plan faster.

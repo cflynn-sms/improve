@@ -28,6 +28,8 @@ Works in any agent that supports [Agent Skills](https://agentskills.io) format. 
 /improve branch                 audit only what the current branch changes
 /improve next                   feature suggestions — where to take the project
 /improve plan <description>     skip the audit, spec one thing
+/improve note <what you saw>    add a line to the Inbox and carry on
+/improve triage                 sort the Inbox, pick what's next
 /improve review-plan <file>     critique and tighten an existing plan
 /improve execute <plan>         dispatch a cheaper executor, review its work
 /improve reconcile              refresh the backlog: verify, unblock, retire
@@ -40,7 +42,7 @@ A typical first run, start to finish:
 
 1. Open your agent in the repo and run `/improve` (or `/improve quick` to keep it cheap).
 2. It maps the repo, audits it, and comes back with a findings table. Reply with the ones you want planned — "plan 1, 3 and 5".
-3. Plans land in `plans/` — one file each, plus an index with the recommended order. Read them; they're meant to be reviewed.
+3. Plans land in `plans/` — one file each, plus a short working list (`plans/README.md`) with the recommended order. Read them; they're meant to be reviewed.
 4. Hand a plan to any agent ("implement plans/001-*.md"), or let the skill run it: `/improve execute 001`. It dispatches a cheaper model in an isolated worktree, reviews the diff against the plan, and reports back with a verdict. Merging stays up to you.
 5. Next session, run `/improve reconcile` to clean up the backlog: verify what landed, refresh what drifted, unblock what got stuck.
 
@@ -77,7 +79,7 @@ Picking #1 produced [this plan](./examples/001-extract-shadow-config-resolution.
 
 **Prioritize.** Findings land in a table ordered by leverage (impact ÷ effort, weighted by confidence). You pick what becomes plans.
 
-**Plan.** One file per selected finding, written into `plans/` with an index, priority order, and dependency graph.
+**Plan.** One file per selected finding, written into `plans/` and listed in order in `plans/README.md`. A small fix with nothing to decide gets a line there instead of a plan.
 
 ## What makes the plans executable
 
@@ -94,7 +96,8 @@ Each plan also stamps the git commit it was written against, so executors run a 
 Plans aren't fire-and-forget:
 
 - **`execute <plan>`** spawns a cheaper executor subagent in an isolated git worktree, hands it the plan, then reviews the result like a tech lead — re-runs every done criterion, checks scope compliance, reads the diff against intent. Verdict: approve (merging stays your call), send back for revision (max 2 rounds), or block and refine the plan.
-- **`reconcile`** processes what happened since: verifies DONE plans still hold, investigates BLOCKED ones and rewrites around the obstacle, refreshes drifted plans, retires findings that got fixed independently.
+- **`reconcile`** processes what happened since: spot-checks finished plans, looks at paused ones, refreshes drifted plans, deletes lines that are dead.
+- **`triage`** sorts what was noticed along the way into next, later, tabled or gone, and suggests what to do next. `note` adds such a line without interrupting the work.
 - **`--issues`** publishes plans as GitHub issues — same self-contained body, so any agent or human can pick them up where work already lives.
 
 ## Hard rules

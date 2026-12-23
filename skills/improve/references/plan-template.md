@@ -1,5 +1,7 @@
 # Handoff Plan Template
 
+**First, does this need a plan?** A small fix with nothing to decide needs one line in the working list (contract below), not a file. Write a plan when another agent will do the work, when it spans sessions, or when decisions come first.
+
 Every plan is written for an executor model that has **zero context**: it has not seen the advisor session, the audit, the other plans, or any prior conversation. It may be a smaller/cheaper model. Assume it is competent at following explicit instructions and weak at filling gaps, recovering from ambiguity, or knowing when to stop.
 
 Three properties make a plan executable by a weaker model:
@@ -10,7 +12,7 @@ Three properties make a plan executable by a weaker model:
 
 File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
 
-Ad-hoc plans written outside `/improve` (by an orchestrator, a reviewer, or by hand) must still include `## Status` (with Depends on), `## STOP conditions` and `## Outcome` — the executor instructions live in those sections, and a plan without them never passes them on.
+Ad-hoc plans written outside `/improve` (by a reviewer, or by hand) must still include `## Status` (with Depends on), `## STOP conditions` and `## Outcome` — the executor instructions live in those sections, and a plan without them never passes them on.
 
 ---
 
@@ -24,11 +26,11 @@ Ad-hoc plans written outside `/improve` (by an orchestrator, a reviewer, or by h
 > next step. If anything in the "STOP conditions" section occurs, stop and
 > report — do not improvise. When done, write a dated `## Outcome` section at
 > the end of this plan file: commits, verification results, deviations, and
-> anything seen but not done. Then, unless a reviewer or orchestrator told you
-> they maintain the index, change only this plan's Status cell in
-> `plans/README.md` to ``DONE YYYY-MM-DD `sha` `` (or `BLOCKED — <reason>` /
-> `STOP — <reason>`, ≤100 chars). Never add outcome text, counts or notes to
-> the index.
+> anything seen but not done. Do not widen the work to fix those. Then, unless
+> a reviewer told you they maintain the list, delete this plan's line from
+> `plans/README.md` and add its row to `plans/history/closed-plans.md` with
+> ``DONE YYYY-MM-DD `sha` ``; if you stopped, move the line to Paused with what
+> is left and why. Outcome text and counts never go in the list.
 >
 > **Drift check (run first)**: `git diff --stat <planned-at SHA>..HEAD -- <in-scope paths>`
 > If any in-scope file changed since this plan was written, compare the
@@ -135,8 +137,8 @@ callers, then remove old path.)
   `DECISIONS.md` records a verification or pace policy, follow it and cite
   it here, instead of re-requiring the full gate on every round.
 - Shared state: if the plan writes shared state (a live database, a shared
-  server, fixtures other plans regenerate), say which steps touch it, so they
-  can be run in a serial lane while the rest builds in parallel.
+  server, fixtures), say which steps touch it and follow the repo's own
+  procedure for them (a copy first, a backup, a lock).
 
 ## Done criteria
 
@@ -146,7 +148,7 @@ Machine-checkable. ALL must hold:
 - [ ] `pnpm test` exits 0; new tests for <X> exist and pass
 - [ ] `grep -rn "<old pattern>" src/` returns no matches
 - [ ] No files outside the in-scope list are modified (`git status`)
-- [ ] `## Outcome` written in this plan file; README Status cell changed (and nothing else in the README)
+- [ ] `## Outcome` written in this plan file; its line gone from `plans/README.md`, its row in `plans/history/closed-plans.md`
 
 ## STOP conditions
 
@@ -175,71 +177,77 @@ This, not `plans/README.md`, is the record.
 
 ---
 
-## Index contract: `plans/README.md`
+## The working list: `plans/README.md`
 
-The index is a **lookup table, not a log**. Agents load it whole to find what exists, what's open and what's next, so it must stay readable in one pass. Every record of *what happened* lives elsewhere. (Paths say `plans/`; substitute `advisor-plans/` when that is the directory in use.)
+One short page that says what is being done, what comes next, and what has been noticed. It is read whole at the start of a session, so it stays short. (Paths say `plans/`; substitute `advisor-plans/` when that is the directory in use.)
 
-**Sections, fixed, in this order:** a header of 5 lines or fewer (the contract, links to `DECISIONS.md` and `history/`, the status values) · `## Queue` · `## Open plans` (table) · `## Open candidates` (bullets) · `## Dependency notes` (open plans only) · `## Closed plans` (table). No other sections.
+**Sections, fixed, in this order:**
 
-**Row format:** `| NNN | Title | P | Effort | Depends on | Status |`. One row per plan number. A separately tracked part gets its own row (`102 D1`) only if it has its own status; otherwise the plan's row covers it. A number that was assigned but never got its own file gets a row with `DROPPED — folded into NNN` or `DROPPED — never filed`, so the gap is explained.
+| Section | Holds | A line leaves when |
+|---|---|---|
+| Active | what is being done now, three at most | it is finished (deleted) or stopped (to Paused) |
+| Next | agreed, in order | it starts |
+| Inbox | noticed along the way, dated, not judged | someone chooses what's next and sorts it |
+| Paused | started, then stopped: what is left and why | the blocker or decision is settled |
+| Later | worth doing some day, no promise | it is picked, or nobody would miss it |
+| Tabled | waits for a named trigger | the trigger fires |
 
-- **Title**: the plan file's H1 minus its `Plan NNN…:` prefix, shortened to 100 chars or fewer, with provenance and scope notes ("from the 069 review", "(plans 110 / 122)", "(tracked initiative)") stripped — it need not match the H1 verbatim. Scope learned later goes in the plan file. New plans: keep the H1 itself within these rules.
-- **Status** starts with the exact keyword, no bold or other markup, so `execute` can read it: `TODO` · `IN PROGRESS` · `BLOCKED — why` · `STOP — why` (can't proceed without a maintainer decision — whether an executor hit it, the plan has an unmet approval gate, or it was filed as a proposal; the questions go in the plan's `## Open questions`) · ``DONE YYYY-MM-DD `sha` `` · `REJECTED — why` · `DROPPED — why` · `TABLED — revisit trigger`. Reasons are one line, ≤100 chars. DONE rows carry date + commit only.
-- **No raw `|` inside cells** — it splits the row. Write "or", or escape it as `\|`.
-- A plan moves from Open plans to Closed plans when its Status becomes DONE, REJECTED or DROPPED. TABLED stays under Open plans.
+**Rules:**
 
-**Budgets:** every table row ≤300 chars; everything except the Closed plans rows ≤24 KB. Closed rows have no total cap, so the file's limit grows by at most 300 B per closed plan, while a growing Open candidates list still fails the check: the fix is to file a plan that absorbs a cluster of candidates, or move stale ones to `history/`, not to raise the budget. Check with `plans/check-index.sh` (it also checks the rules above), else the minimal check:
+- One line per item, at most 400 characters: what is wrong, in the words of someone who uses the product, and where. A plan's line links its file.
+- **Noticing something is not a reason to do it now.** It gets an Inbox line and the current work carries on, unless that work would be wrong without it.
+- A small fix needs no plan. Its line is deleted in the commit that fixes it, and the commit is the record.
+- The section is the status. No status column, no counts, no outcomes.
+- When the page gets long, delete or merge lines. Never file a plan to make room.
 
-```sh
-awk '/^\| *[0-9]/ && length($0)>300 {print NR": "length($0)}' plans/README.md; wc -c plans/README.md
-```
-
-**Never in the index**, and where each kind goes instead:
+**Where the rest goes:**
 
 | Kind | Goes to |
 |---|---|
-| Outcomes, counts, verification results, repair logs, deviations | the plan file's `## Outcome` |
-| Review-round summaries and their fixes | the plan file's `## Review follow-up N` |
-| Seen-but-not-done items | `## Open candidates` (one line each), or the owning plan's file |
-| Rejections; maintainer decisions that constrain more than one plan | `plans/DECISIONS.md` |
-| Decisions scoped to one plan (an approved DDL, a picked option) | that plan's file |
-| Sequencing rationale, audit write-ups, findings tables, closed-cycle narrative | `plans/history/YYYY-MM-DD-<topic>.md` |
+| Outcomes, verification results, deviations, review rounds | the plan file's `## Outcome` or `## Review follow-up N` |
+| Finished plans | `plans/history/closed-plans.md`: the row ``NNN, title, DONE YYYY-MM-DD `sha` `` (or `REJECTED — why`, `DROPPED — why`) |
+| Rejections; decisions that bind other work | `plans/DECISIONS.md` |
+| Decisions inside one plan | that plan's file |
+| Audit write-ups, findings tables, long candidate lists | `plans/history/YYYY-MM-DD-<topic>.md` |
 
 ### README skeleton
 
 ```markdown
-# Implementation Plans
+# Working list
 
-Index of the `/improve` plans: one line per plan (≤300 chars a row; everything but Closed plans rows ≤24 KB; check with `plans/check-index.sh`). Outcomes and follow-ups live in each `NNN-*.md`.
-Maintainer decisions and rejection memory (don't re-propose): [`DECISIONS.md`](DECISIONS.md). Past cycles' narrative: [`history/`](history/).
-Status values: `TODO` · `IN PROGRESS` · `BLOCKED — why` · `STOP — why` · `DONE date sha` · `REJECTED — why` · `DROPPED — why` · `TABLED — revisit trigger`.
+What we are doing, what comes next, and what we have noticed along the way. One line per item.
 
-## Queue
+- **Noticed something while doing something else?** Add an Inbox line (date, what you saw, where) and carry on. Widen the current work only when it would be wrong without it.
+- **Choosing what's next?** Sort the Inbox: each line goes to Next, Later or Tabled, or is deleted. Would a user notice? If not, delete it.
+- **Small fix:** its line is enough. Delete the line in the commit that fixes it.
+- **Bigger work** (more than one session, or decisions needed first) gets a plan file, `NNN-<slug>.md`, linked from its line.
+- Nothing under Later is a promise. Check an old line against the code before acting on it.
 
-1. 001 → 002 → 004.
-2. 003: STOP, pending the maintainer's pick of approach.
+Decisions, and ideas already turned down: [`DECISIONS.md`](DECISIONS.md). Finished plans: [`history/closed-plans.md`](history/closed-plans.md). `check-index.sh` checks this page's shape.
 
-## Open plans
+## Active
 
-| Plan | Title | P | Effort | Depends on | Status |
-|------|-------|---|--------|------------|--------|
-| 002 | ... | P1 | M | 001 | TODO |
+- Export drops the last row of every file (`src/export/csv.ts`).
 
-## Open candidates
+## Next
 
-Seen in a plan or review, neither planned nor rejected.
+1. Slow order list, [002](002-order-list-query.md).
 
-- <one line>. (seen in: plan 002)
+## Inbox
 
-## Dependency notes
+- 2026-01-15: the settings page shows "undefined" for a new user (seen while doing 002).
 
-- 002 requires 001 because <reason>.
+## Paused
 
-## Closed plans
+- Sign-in with a passkey, [001](001-passkeys.md): waits for the choice of library.
 
-| Plan | Title | P | Effort | Depends on | Status |
-|------|-------|---|--------|------------|--------|
-| 001 | ... | P1 | S | — | DONE 2026-01-15 `abc1234` |
+## Later
+
+- Dark mode on the print view.
+
+## Tabled
+
+- A second language: the first customer who asks for one.
 ```
 
 ### `plans/DECISIONS.md` skeleton
@@ -267,51 +275,32 @@ rejection memory.
 
 ### `plans/check-index.sh`
 
-Create it when first writing the index, if missing (`chmod +x`); replace an older copy that only checks row length. Reconcile and executors run it. It checks row and title length, cell count (a raw `|`), Status keywords, closed/open placement and the byte budget, then prints the byte counts.
+Create it when first writing the list, if missing (`chmod +x`), and replace an older copy that checks other sections. It checks the sections and their order, the Active limit, line length and the page's size.
 
 ```sh
 #!/bin/sh
-# Index contract check for README.md next to this script. Prints each problem
-# as "line: reason", then the byte budget. Lengths count characters, not
-# bytes; budgets count bytes. Budget: everything except Closed plans rows
-# (queue, open plans, Open candidates, notes) <= 24 KB; Closed plans rows have
-# no total cap, since each is already <= 300 chars, so the file's limit grows
-# by at most 300 B per closed plan.
+# Checks the working list, README.md next to this script: its sections and
+# their order, at most three Active items, one line per item (at most 400
+# characters), and 12 KB in all. Prints each problem as "line: reason", then
+# the item counts; exits 1 when there is a problem.
 cd "$(dirname "$0")" || exit 1
 LC_ALL=C awk '
   function chars(s) { gsub(/[\200-\277]/, "", s); return length(s) }
-  function trim(s) { sub(/^ +/, "", s); sub(/ +$/, "", s); return s }
-  /^## / { section = $0 }
-  { is_closed_row = 0 }
-  /^\| *[0-9]/ {
-    row = $0
-    gsub(/\\\|/, "", row)
-    if (chars($0) > 300) print NR ": row is " chars($0) " chars (max 300)"
-    n = split(row, c, "|")
-    if (n != 8) { print NR ": " n - 2 " cells (want 6; raw | in a cell?)" }
-    else {
-      title = trim(c[3]); status = trim(c[7])
-      if (chars(title) > 100) print NR ": title is " chars(title) " chars (max 100)"
-      if (status !~ /^(TODO|IN PROGRESS)$/ &&
-          status !~ /^(BLOCKED|STOP|REJECTED|DROPPED|TABLED) — ./ &&
-          status !~ /^DONE [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] `[0-9a-f]+`$/)
-        print NR ": Status not in the contract: " status
-      closed = status ~ /^(DONE|REJECTED|DROPPED)/
-      if (closed && section ~ /Open plans/) print NR ": closed plan under Open plans"
-      if (!closed && section ~ /Closed plans/) print NR ": open plan under Closed plans"
-    }
-    if (section ~ /Closed plans/) is_closed_row = 1
-  }
-  {
-    bytes = length($0) + 1
-    if (is_closed_row) { closed_bytes += bytes; closed_rows++ }
-    else live_bytes += bytes
+  function bad(why) { print why; problems++ }
+  BEGIN { want = "Active Next Inbox Paused Later Tabled" }
+  { bytes += length($0) + 1 }
+  /^## / { section = substr($0, 4); got = got (got ? " " : "") section; next }
+  section && /^(- |[0-9]+\. )/ {
+    items[section]++
+    if (chars($0) > 400) bad(NR ": " chars($0) " characters (max 400); a plan file holds the rest")
   }
   END {
-    if (live_bytes > 24576)
-      print "budget: " live_bytes " bytes outside Closed plans rows (max 24576); file a plan that absorbs a cluster of Open candidates, or move stale ones to history/"
-    printf "%d bytes: %d of 24576 outside Closed plans rows; %d closed rows, %d bytes\n",
-      live_bytes + closed_bytes, live_bytes, closed_rows, closed_bytes
+    if (got != want) bad("sections: \"" got "\" (want \"" want "\")")
+    if (items["Active"] > 3) bad("Active: " items["Active"] " items (max 3); move one to Next or Paused")
+    if (bytes > 12288) bad("size: " bytes " bytes (max 12288); delete or merge lines nobody would miss")
+    n = split(want, s, " ")
+    for (i = 1; i <= n; i++) printf "%s %d%s", s[i], items[s[i]], (i < n ? ", " : "\n")
+    exit problems > 0
   }
 ' README.md
 ```
